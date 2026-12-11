@@ -215,6 +215,14 @@ contract BidManager is AccessControl, ReentrancyGuard {
     }
 
     /**
+     * @notice Whether a bidder revealed a valid bid for a tender.
+     * @dev Used by TenderRegistry to check an award. Reveals are public on-chain events anyway.
+     */
+    function hasRevealed(uint256 _tenderId, address _bidder) external view returns (bool) {
+        return revealedBids[_tenderId][_bidder].revealed;
+    }
+
+    /**
      * @notice Get commitment hash for a bidder (public for audit).
      * @param _tenderId The tender ID
      * @param _bidder The bidder address

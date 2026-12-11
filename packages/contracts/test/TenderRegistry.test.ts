@@ -12,11 +12,32 @@ describe("TenderRegistry", function () {
         const AUTHORITY_ROLE = await registry.AUTHORITY_ROLE();
         await registry.grantRole(AUTHORITY_ROLE, authority.address);
 
+        // Awards are checked against revealed bids in the BidManager
+        const BidManager = await ethers.getContractFactory("BidManager");
+        const bidManager = await BidManager.deploy(await registry.getAddress(), admin.address);
+        await registry.setBidManager(await bidManager.getAddress());
+
         const now = await time.latest();
         const submissionDeadline = now + 86400; // 1 day
         const revealDeadline = now + 172800;    // 2 days
 
-        return { registry, admin, authority, contractor1, contractor2, other, AUTHORITY_ROLE, submissionDeadline, revealDeadline };
+        const bids = new Map<string, { amount: number; payloadHash: string; salt: string }>();
+        async function commitBid(bidder: any, tenderId = 1, amount = 5000) {
+            const payloadHash = ethers.keccak256(ethers.toUtf8Bytes(`bid-${bidder.address}`));
+            const salt = ethers.hexlify(ethers.randomBytes(32));
+            const commitment = ethers.keccak256(ethers.solidityPacked(
+                ["address", "uint256", "uint256", "bytes32", "bytes32"],
+                [bidder.address, tenderId, amount, payloadHash, salt]
+            ));
+            await bidManager.connect(bidder).submitCommitment(tenderId, commitment);
+            bids.set(`${tenderId}:${bidder.address}`, { amount, payloadHash, salt });
+        }
+        async function revealBid(bidder: any, tenderId = 1) {
+            const b = bids.get(`${tenderId}:${bidder.address}`)!;
+            await bidManager.connect(bidder).revealBid(tenderId, b.amount, b.payloadHash, b.salt);
+        }
+
+        return { registry, bidManager, admin, authority, contractor1, contractor2, other, AUTHORITY_ROLE, submissionDeadline, revealDeadline, commitBid, revealBid };
     }
 
     describe("Deployment", function () {
@@ -106,7 +127,7 @@ describe("TenderRegistry", function () {
         });
 
         it("Should close a PUBLISHED tender after deadline", async function () {
-            const { registry, authority, submissionDeadline } = await createTenderFixture();
+            const { registry, authority, submissionDeadline, revealDeadline } = await createTenderFixture();
             await registry.connect(authority).publishTender(1);
             await time.increaseTo(submissionDeadline + 1);
             await registry.connect(authority).closeTender(1);
@@ -121,19 +142,23 @@ describe("TenderRegistry", function () {
         });
 
         it("Should move to EVALUATION from CLOSED", async function () {
-            const { registry, authority, submissionDeadline } = await createTenderFixture();
+            const { registry, authority, submissionDeadline, revealDeadline } = await createTenderFixture();
             await registry.connect(authority).publishTender(1);
             await time.increaseTo(submissionDeadline + 1);
             await registry.connect(authority).closeTender(1);
+            await time.increaseTo(revealDeadline + 1);
             await registry.connect(authority).startEvaluation(1);
             expect((await registry.getTender(1)).status).to.equal(3); // EVALUATION
         });
 
         it("Should award a tender from EVALUATION", async function () {
-            const { registry, authority, contractor1, submissionDeadline } = await createTenderFixture();
+            const { registry, authority, contractor1, submissionDeadline, revealDeadline, commitBid, revealBid } = await createTenderFixture();
             await registry.connect(authority).publishTender(1);
+            await commitBid(contractor1);
             await time.increaseTo(submissionDeadline + 1);
             await registry.connect(authority).closeTender(1);
+            await revealBid(contractor1);
+            await time.increaseTo(revealDeadline + 1);
             await registry.connect(authority).startEvaluation(1);
             await registry.connect(authority).awardTender(1, contractor1.address);
             const tender = await registry.getTender(1);
@@ -142,20 +167,24 @@ describe("TenderRegistry", function () {
         });
 
         it("Should emit TenderAwarded", async function () {
-            const { registry, authority, contractor1, submissionDeadline } = await createTenderFixture();
+            const { registry, authority, contractor1, submissionDeadline, revealDeadline, commitBid, revealBid } = await createTenderFixture();
             await registry.connect(authority).publishTender(1);
+            await commitBid(contractor1);
             await time.increaseTo(submissionDeadline + 1);
             await registry.connect(authority).closeTender(1);
+            await revealBid(contractor1);
+            await time.increaseTo(revealDeadline + 1);
             await registry.connect(authority).startEvaluation(1);
             await expect(registry.connect(authority).awardTender(1, contractor1.address))
                 .to.emit(registry, "TenderAwarded").withArgs(1, contractor1.address);
         });
 
         it("Should revert awarding to zero address", async function () {
-            const { registry, authority, submissionDeadline } = await createTenderFixture();
+            const { registry, authority, submissionDeadline, revealDeadline } = await createTenderFixture();
             await registry.connect(authority).publishTender(1);
             await time.increaseTo(submissionDeadline + 1);
             await registry.connect(authority).closeTender(1);
+            await time.increaseTo(revealDeadline + 1);
             await registry.connect(authority).startEvaluation(1);
             await expect(registry.connect(authority).awardTender(1, ethers.ZeroAddress))
                 .to.be.revertedWithCustomError(registry, "ZeroAddress");
@@ -181,11 +210,14 @@ describe("TenderRegistry", function () {
         });
 
         it("Should revert cancelling an AWARDED tender", async function () {
-            const { registry, authority, contractor1, submissionDeadline, revealDeadline } = await loadFixture(deployFixture);
+            const { registry, authority, contractor1, submissionDeadline, revealDeadline, commitBid, revealBid } = await loadFixture(deployFixture);
             await registry.connect(authority).createTender("QmHash", submissionDeadline, revealDeadline, "QmE", 1000, 100000);
             await registry.connect(authority).publishTender(1);
+            await commitBid(contractor1);
             await time.increaseTo(submissionDeadline + 1);
             await registry.connect(authority).closeTender(1);
+            await revealBid(contractor1);
+            await time.increaseTo(revealDeadline + 1);
             await registry.connect(authority).startEvaluation(1);
             await registry.connect(authority).awardTender(1, contractor1.address);
             await expect(registry.connect(authority).cancelTender(1, "Too late"))
