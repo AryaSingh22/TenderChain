@@ -51,6 +51,8 @@ contract TenderRegistry is AccessControl, ReentrancyGuard {
     address public governanceContract;
     /// @notice BidManager used to check that an award goes to a bidder who revealed a valid bid
     address public bidManager;
+    /// @notice When each tender was awarded (0 = not awarded). DisputeResolution uses it for the appeal window.
+    mapping(uint256 => uint256) public awardedAt;
 
     // ──────────────────────────── Events ───────────────────────────
     event TenderCreated(
@@ -223,6 +225,7 @@ contract TenderRegistry is AccessControl, ReentrancyGuard {
 
         tenders[_tenderId].status = TenderStatus.AWARDED;
         tenders[_tenderId].awardedTo = _winner;
+        awardedAt[_tenderId] = block.timestamp;
         emit TenderAwarded(_tenderId, _winner);
     }
 
@@ -259,6 +262,15 @@ contract TenderRegistry is AccessControl, ReentrancyGuard {
         returns (Tender memory)
     {
         return tenders[_tenderId];
+    }
+
+    /**
+     * @notice Who won a tender and when it was awarded.
+     * @dev Returns (address(0), 0) for a tender that is missing or not awarded, so callers never revert on a bad id.
+     * @param _tenderId ID of the tender
+     */
+    function awardInfo(uint256 _tenderId) external view returns (address winner, uint256 at) {
+        return (tenders[_tenderId].awardedTo, awardedAt[_tenderId]);
     }
 
     /**

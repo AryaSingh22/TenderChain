@@ -25,7 +25,7 @@ async function main() {
         var registry = await (await ethers.getContractFactory("TenderRegistry")).deploy(admin.address);
         var bidManager = await (await ethers.getContractFactory("BidManager")).deploy(await registry.getAddress(), admin.address);
         var auditLog = await (await ethers.getContractFactory("AuditLog")).deploy(admin.address);
-        var dispute = await (await ethers.getContractFactory("DisputeResolution")).deploy(admin.address, treasury.address);
+        var dispute = await (await ethers.getContractFactory("DisputeResolution")).deploy(admin.address, treasury.address, await registry.getAddress());
         var governance = await (await ethers.getContractFactory("GovernanceController")).deploy([admin.address, authority.address, panel1.address]);
         var perf = await (await ethers.getContractFactory("PerformanceRegistry")).deploy(admin.address);
         pass(1, "Deploy all 6 contracts");

@@ -232,9 +232,12 @@ describe("GovernanceController — fixed governor set", function () {
 describe("DisputeResolution — refused payouts", function () {
     async function deployFixture() {
         const [admin, treasury, panel2] = await ethers.getSigners();
-        const dispute = await (await ethers.getContractFactory("DisputeResolution")).deploy(admin.address, treasury.address);
+        const awards = await (await ethers.getContractFactory("MockTenderAwards")).deploy();
+        const dispute = await (await ethers.getContractFactory("DisputeResolution")).deploy(admin.address, treasury.address, await awards.getAddress());
         await dispute.grantRole(await dispute.PANEL_MEMBER_ROLE(), panel2.address);
         const receiver = await (await ethers.getContractFactory("RejectingReceiver")).deploy(await dispute.getAddress());
+        await awards.award(7, ethers.Wallet.createRandom().address);
+        await awards.addBidder(7, await receiver.getAddress());
         const bond = ethers.parseEther("0.01");
         await receiver.fileAppeal(7, { value: bond });
         return { dispute, receiver, admin, panel2, bond };

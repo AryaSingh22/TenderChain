@@ -4,10 +4,22 @@ pragma solidity ^0.8.24;
 import "@openzeppelin/contracts/access/AccessControl.sol";
 import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
+/// @dev The TenderRegistry views an appeal is checked against.
+interface ITenderAwards {
+    function awardInfo(uint256 tenderId) external view returns (address winner, uint256 awardedAt);
+    function bidManager() external view returns (address);
+}
+
+/// @dev The BidManager view used to check that the appellant bid on the tender.
+interface IBidCommitments {
+    function getCommitment(uint256 tenderId, address bidder) external view returns (bytes32);
+}
+
 /**
  * @title DisputeResolution
  * @notice Handles appeals and dispute resolution for procurement awards.
- * @dev Contractors can file appeals within 72 hours of award.
+ * @dev Only a contractor who bid on a tender (and did not win it) can appeal, and only
+ *      within 72 hours of the award.
  *      A 3-member dispute panel votes; majority decision is auto-executed.
  */
 contract DisputeResolution is AccessControl, ReentrancyGuard {
@@ -47,6 +59,9 @@ contract DisputeResolution is AccessControl, ReentrancyGuard {
     /// @dev Protocol treasury for forfeited bonds
     address public treasury;
 
+    /// @notice TenderRegistry that awards are read from
+    ITenderAwards public immutable tenderRegistry;
+
     /// @dev Bonds that could not be sent directly (e.g. the receiver reverts); claim with withdraw()
     mapping(address => uint256) public pendingWithdrawals;
 
@@ -66,10 +81,17 @@ contract DisputeResolution is AccessControl, ReentrancyGuard {
     error NotAppealant(uint256 appealId);
     error AppealNotActive(uint256 appealId);
     error AlreadyVoted(uint256 appealId, address voter);
+    error TenderNotAwarded(uint256 tenderId);
+    error WinnerCannotAppeal(uint256 tenderId);
+    error NotABidder(uint256 tenderId, address caller);
 
     // ──────────────────────────── Constructor ──────────────────────
-    constructor(address _admin, address _treasury) {
-        require(_admin != address(0) && _treasury != address(0), "Zero address");
+    constructor(address _admin, address _treasury, address _tenderRegistry) {
+        require(
+            _admin != address(0) && _treasury != address(0) && _tenderRegistry != address(0),
+            "Zero address"
+        );
+        tenderRegistry = ITenderAwards(_tenderRegistry);
         _grantRole(DEFAULT_ADMIN_ROLE, _admin);
         _grantRole(PANEL_MEMBER_ROLE, _admin);
         treasury = _treasury;
@@ -79,6 +101,8 @@ contract DisputeResolution is AccessControl, ReentrancyGuard {
 
     /**
      * @notice File an appeal against a tender award.
+     * @dev The tender must be awarded, the appeal must come within APPEAL_WINDOW of the award,
+     *      and the caller must have bid on the tender without winning it.
      * @param _tenderId The tender being appealed
      * @param _reason Reason for the appeal
      */
@@ -91,6 +115,15 @@ contract DisputeResolution is AccessControl, ReentrancyGuard {
             revert InsufficientBond(msg.value, MIN_APPEAL_BOND);
         if (hasActiveAppeal[_tenderId])
             revert AppealAlreadyExists(_tenderId);
+
+        (address winner, uint256 awardedAt) = tenderRegistry.awardInfo(_tenderId);
+        if (awardedAt == 0) revert TenderNotAwarded(_tenderId);
+        if (block.timestamp > awardedAt + APPEAL_WINDOW) revert AppealWindowClosed(_tenderId);
+        if (msg.sender == winner) revert WinnerCannotAppeal(_tenderId);
+
+        address bids = tenderRegistry.bidManager();
+        if (bids == address(0) || IBidCommitments(bids).getCommitment(_tenderId, msg.sender) == bytes32(0))
+            revert NotABidder(_tenderId, msg.sender);
 
         appealCount++;
         uint256 newId = appealCount;
