@@ -436,6 +436,7 @@ describe("TenderRegistry — Coverage Gaps", function () {
         await registry.connect(authority).publishTender(1);
         await time.increaseTo(submissionDeadline + 1);
         await registry.connect(authority).closeTender(1);
+        await time.increaseTo(revealDeadline + 1);
         await expect(registry.connect(authority).startEvaluation(1)).to.emit(registry, "TenderMovedToEvaluation").withArgs(1);
     });
 
@@ -478,6 +479,7 @@ describe("TenderRegistry — Coverage Gaps", function () {
         await registry.connect(authority).publishTender(1);
         await time.increaseTo(submissionDeadline + 1);
         await registry.connect(authority).closeTender(1);
+        await time.increaseTo(revealDeadline + 1);
         await registry.connect(authority).startEvaluation(1);
         await registry.connect(authority).cancelTender(1, "Cancelled in eval");
         expect((await registry.getTender(1)).status).to.equal(5);

@@ -47,11 +47,16 @@ contract DisputeResolution is AccessControl, ReentrancyGuard {
     /// @dev Protocol treasury for forfeited bonds
     address public treasury;
 
+    /// @dev Bonds that could not be sent directly (e.g. the receiver reverts); claim with withdraw()
+    mapping(address => uint256) public pendingWithdrawals;
+
     // ──────────────────────────── Events ───────────────────────────
     event AppealFiled(uint256 indexed appealId, uint256 indexed tenderId, address indexed appellant, uint256 bond);
     event AppealVoted(uint256 indexed appealId, address indexed panelMember, bool approved);
     event AppealResolved(uint256 indexed appealId, AppealStatus result);
     event BondReturned(uint256 indexed appealId, address indexed appellant, uint256 amount);
+    event PaymentDeferred(address indexed to, uint256 amount);
+    event Withdrawn(address indexed to, uint256 amount);
     event BondForfeited(uint256 indexed appealId, uint256 amount);
 
     // ──────────────────────────── Errors ───────────────────────────
@@ -154,18 +159,41 @@ contract DisputeResolution is AccessControl, ReentrancyGuard {
         if (_approved) {
             appeal.status = AppealStatus.APPROVED;
             // Return bond to appellant
-            (bool sent, ) = appeal.appellant.call{value: appeal.bond}("");
-            require(sent, "Bond return failed");
+            _pay(appeal.appellant, appeal.bond);
             emit BondReturned(_appealId, appeal.appellant, appeal.bond);
         } else {
             appeal.status = AppealStatus.REJECTED;
             // Forfeit bond to treasury
-            (bool sent, ) = treasury.call{value: appeal.bond}("");
-            require(sent, "Bond forfeit failed");
+            _pay(treasury, appeal.bond);
             emit BondForfeited(_appealId, appeal.bond);
         }
 
         emit AppealResolved(_appealId, appeal.status);
+    }
+
+    /**
+     * @dev Sends ETH, and if the receiver rejects it, records it for withdraw() instead of
+     *      reverting. A reverting receiver used to block the deciding vote, so the appeal
+     *      stayed open forever and no one could appeal that tender again.
+     */
+    function _pay(address _to, uint256 _amount) internal {
+        (bool sent, ) = _to.call{value: _amount, gas: 50_000}("");
+        if (!sent) {
+            pendingWithdrawals[_to] += _amount;
+            emit PaymentDeferred(_to, _amount);
+        }
+    }
+
+    /**
+     * @notice Claim bonds that could not be sent directly.
+     */
+    function withdraw() external nonReentrant {
+        uint256 amount = pendingWithdrawals[msg.sender];
+        require(amount > 0, "Nothing to withdraw");
+        pendingWithdrawals[msg.sender] = 0;
+        (bool sent, ) = msg.sender.call{value: amount}("");
+        require(sent, "Withdraw failed");
+        emit Withdrawn(msg.sender, amount);
     }
 
     /**

@@ -17,6 +17,7 @@ async function main() {
 
     const BidManager = await ethers.getContractFactory("BidManager");
     const bidManager = await BidManager.deploy(registryAddr, authority.address);
+    await registry.setBidManager(await bidManager.getAddress());
 
     const AuditLog = await ethers.getContractFactory("AuditLog");
     const auditLog = await AuditLog.deploy(authority.address);

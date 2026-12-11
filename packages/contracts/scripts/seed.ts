@@ -37,6 +37,7 @@ async function main() {
     // Step 2: Grant roles
     try {
         await registry.grantRole(await registry.AUTHORITY_ROLE(), authority.address);
+        await registry.setBidManager(await bidManager.getAddress());
         await bidManager.grantRole(await bidManager.EVALUATOR_ROLE(), authority.address);
         await auditLog.grantRole(await auditLog.LOGGER_ROLE(), admin.address);
         await dispute.grantRole(await dispute.PANEL_MEMBER_ROLE(), panel1.address);

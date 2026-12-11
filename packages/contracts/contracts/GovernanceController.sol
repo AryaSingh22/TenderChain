@@ -45,6 +45,7 @@ contract GovernanceController is AccessControl, ReentrancyGuard {
     event ProposalCreated(uint256 indexed proposalId, ProposalType proposalType, address targetValidator, address proposer);
     event ProposalVoted(uint256 indexed proposalId, address indexed voter, bool approved);
     event ProposalExecuted(uint256 indexed proposalId);
+    event ProposalStale(uint256 indexed proposalId);
     event ValidatorAdded(address indexed validator);
     event ValidatorRemoved(address indexed validator);
 
@@ -60,7 +61,11 @@ contract GovernanceController is AccessControl, ReentrancyGuard {
     constructor(address[3] memory _governors) {
         for (uint256 i = 0; i < 3; i++) {
             require(_governors[i] != address(0), "Zero address");
-            _grantRole(DEFAULT_ADMIN_ROLE, _governors[i]);
+            for (uint256 j = 0; j < i; j++) {
+                require(_governors[j] != _governors[i], "Duplicate governor");
+            }
+            // No DEFAULT_ADMIN_ROLE on purpose: an admin could grant GOVERNOR_ROLE to
+            // extra addresses on their own and outvote the 2-of-3 rule. The set is fixed.
             _grantRole(GOVERNOR_ROLE, _governors[i]);
         }
     }
@@ -136,10 +141,8 @@ contract GovernanceController is AccessControl, ReentrancyGuard {
         // Auto-execute if threshold met
         if (proposal.approvalCount >= REQUIRED_APPROVALS) {
             _executeProposal(_proposalId);
-        }
-
-        // Auto-reject if impossible to reach threshold
-        if (proposal.rejectionCount > MAX_GOVERNORS - REQUIRED_APPROVALS) {
+        } else if (proposal.rejectionCount > MAX_GOVERNORS - REQUIRED_APPROVALS) {
+            // Auto-reject if impossible to reach threshold
             proposal.status = ProposalStatus.REJECTED;
         }
     }
@@ -149,6 +152,18 @@ contract GovernanceController is AccessControl, ReentrancyGuard {
      */
     function _executeProposal(uint256 _proposalId) internal {
         Proposal storage proposal = proposals[_proposalId];
+
+        // Two proposals for the same validator can both be pending. Once the first one runs,
+        // the second is stale: re-check so it cannot add a duplicate or remove twice.
+        bool stale = proposal.proposalType == ProposalType.ADD_VALIDATOR
+            ? isValidator[proposal.targetValidator]
+            : !isValidator[proposal.targetValidator];
+        if (stale) {
+            proposal.status = ProposalStatus.REJECTED;
+            emit ProposalStale(_proposalId);
+            return;
+        }
+
         proposal.status = ProposalStatus.EXECUTED;
         proposal.executedAt = block.timestamp;
 

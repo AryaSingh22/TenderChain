@@ -4,6 +4,11 @@ pragma solidity ^0.8.24;
 import "@openzeppelin/contracts/access/AccessControl.sol";
 import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
+/// @dev The one BidManager view the registry needs to validate an award.
+interface IBidReveals {
+    function hasRevealed(uint256 tenderId, address bidder) external view returns (bool);
+}
+
 /**
  * @title TenderRegistry
  * @notice Master registry managing the lifecycle of every tender on the TenderChain platform.
@@ -44,6 +49,8 @@ contract TenderRegistry is AccessControl, ReentrancyGuard {
     mapping(uint256 => Tender) public tenders;
     uint256 public tenderCount;
     address public governanceContract;
+    /// @notice BidManager used to check that an award goes to a bidder who revealed a valid bid
+    address public bidManager;
 
     // ──────────────────────────── Events ───────────────────────────
     event TenderCreated(
@@ -67,6 +74,9 @@ contract TenderRegistry is AccessControl, ReentrancyGuard {
     error InvalidDeadlines(uint256 submission, uint256 reveal);
     error InvalidMinimumBid();
     error ZeroAddress();
+    error NotTenderAuthority(uint256 tenderId, address caller);
+    error BidManagerNotSet();
+    error WinnerDidNotRevealBid(uint256 tenderId, address winner);
 
     // ──────────────────────────── Constructor ──────────────────────
     constructor(address _admin) {
@@ -79,6 +89,15 @@ contract TenderRegistry is AccessControl, ReentrancyGuard {
     // ──────────────────────────── Modifiers ────────────────────────
     modifier tenderExists(uint256 _tenderId) {
         if (_tenderId == 0 || _tenderId > tenderCount) revert TenderNotFound(_tenderId);
+        _;
+    }
+
+    /// @dev Only the authority that created the tender, or a platform admin, may move it.
+    modifier onlyTenderAuthority(uint256 _tenderId) {
+        if (
+            msg.sender != tenders[_tenderId].procurementAuthority &&
+            !hasRole(ADMIN_ROLE, msg.sender)
+        ) revert NotTenderAuthority(_tenderId, msg.sender);
         _;
     }
 
@@ -140,6 +159,7 @@ contract TenderRegistry is AccessControl, ReentrancyGuard {
         tenderExists(_tenderId)
         inStatus(_tenderId, TenderStatus.DRAFT)
         onlyRole(AUTHORITY_ROLE)
+        onlyTenderAuthority(_tenderId)
     {
         tenders[_tenderId].status = TenderStatus.PUBLISHED;
         emit TenderPublished(_tenderId);
@@ -154,6 +174,7 @@ contract TenderRegistry is AccessControl, ReentrancyGuard {
         tenderExists(_tenderId)
         inStatus(_tenderId, TenderStatus.PUBLISHED)
         onlyRole(AUTHORITY_ROLE)
+        onlyTenderAuthority(_tenderId)
     {
         if (block.timestamp < tenders[_tenderId].submissionDeadline)
             revert DeadlineNotPassed(_tenderId, tenders[_tenderId].submissionDeadline);
@@ -164,6 +185,8 @@ contract TenderRegistry is AccessControl, ReentrancyGuard {
 
     /**
      * @notice Moves a closed tender to evaluation phase.
+     * @dev Only after the reveal deadline, so every bidder has had the full window to reveal
+     *      before anyone starts judging the bids.
      * @param _tenderId ID of the tender
      */
     function startEvaluation(uint256 _tenderId)
@@ -171,13 +194,18 @@ contract TenderRegistry is AccessControl, ReentrancyGuard {
         tenderExists(_tenderId)
         inStatus(_tenderId, TenderStatus.CLOSED)
         onlyRole(AUTHORITY_ROLE)
+        onlyTenderAuthority(_tenderId)
     {
+        if (block.timestamp <= tenders[_tenderId].revealDeadline)
+            revert DeadlineNotPassed(_tenderId, tenders[_tenderId].revealDeadline);
+
         tenders[_tenderId].status = TenderStatus.EVALUATION;
         emit TenderMovedToEvaluation(_tenderId);
     }
 
     /**
      * @notice Awards a tender to the winning contractor.
+     * @dev The winner must have revealed a valid bid on this tender in the BidManager.
      * @param _tenderId ID of the tender
      * @param _winner Address of the winning contractor
      */
@@ -186,8 +214,12 @@ contract TenderRegistry is AccessControl, ReentrancyGuard {
         tenderExists(_tenderId)
         inStatus(_tenderId, TenderStatus.EVALUATION)
         onlyRole(AUTHORITY_ROLE)
+        onlyTenderAuthority(_tenderId)
     {
         if (_winner == address(0)) revert ZeroAddress();
+        if (bidManager == address(0)) revert BidManagerNotSet();
+        if (!IBidReveals(bidManager).hasRevealed(_tenderId, _winner))
+            revert WinnerDidNotRevealBid(_tenderId, _winner);
 
         tenders[_tenderId].status = TenderStatus.AWARDED;
         tenders[_tenderId].awardedTo = _winner;
@@ -203,6 +235,7 @@ contract TenderRegistry is AccessControl, ReentrancyGuard {
         external
         tenderExists(_tenderId)
         onlyRole(AUTHORITY_ROLE)
+        onlyTenderAuthority(_tenderId)
     {
         TenderStatus current = tenders[_tenderId].status;
         require(
@@ -238,5 +271,17 @@ contract TenderRegistry is AccessControl, ReentrancyGuard {
     {
         if (_governance == address(0)) revert ZeroAddress();
         governanceContract = _governance;
+    }
+
+    /**
+     * @notice Sets the BidManager that awards are checked against (admin only).
+     * @param _bidManager Address of the BidManager contract
+     */
+    function setBidManager(address _bidManager)
+        external
+        onlyRole(ADMIN_ROLE)
+    {
+        if (_bidManager == address(0)) revert ZeroAddress();
+        bidManager = _bidManager;
     }
 }
