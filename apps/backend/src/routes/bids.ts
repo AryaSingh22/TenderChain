@@ -45,7 +45,7 @@ export async function bidRoutes(app: FastifyInstance) {
                 properties: {
                     tenderId: { type: "number" },
                     encryptedPayload: { type: "string" },
-                    amount: { type: "string" },
+                    amount: { type: "string", pattern: "^[0-9]+$" },
                     technicalProposalHash: { type: "string" },
                     companyId: { type: "string" },
                 },
@@ -69,8 +69,8 @@ export async function bidRoutes(app: FastifyInstance) {
         );
         const commitment = ethers.keccak256(
             ethers.solidityPacked(
-                ["address", "uint256", "bytes32", "bytes32"],
-                [user.wallet, tenderId, payloadHash, salt]
+                ["address", "uint256", "uint256", "bytes32", "bytes32"],
+                [user.wallet, tenderId, amount, payloadHash, salt]
             )
         );
 

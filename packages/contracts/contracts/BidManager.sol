@@ -28,7 +28,7 @@ interface ITenderRegistry {
  * @dev The cryptographic heart of TenderChain. Ensures no bid data is readable
  *      before the official reveal phase.
  *
- *      Commit Phase: Bidder submits keccak256(abi.encodePacked(bidder, tenderId, payloadHash, salt))
+ *      Commit Phase: Bidder submits keccak256(abi.encodePacked(bidder, tenderId, amount, payloadHash, salt))
  *      Reveal Phase: Bidder submits original values; contract recomputes and verifies hash match
  */
 contract BidManager is AccessControl, ReentrancyGuard {
@@ -81,6 +81,7 @@ contract BidManager is AccessControl, ReentrancyGuard {
     error AlreadyRevealed(uint256 tenderId, address bidder);
     error BidBelowMinimum(uint256 tenderId, uint256 amount, uint256 minimum);
     error ZeroCommitment();
+    error TenderIsCancelled(uint256 tenderId);
 
     // ──────────────────────────── Constructor ──────────────────────
     constructor(address _tenderRegistry, address _admin) {
@@ -95,7 +96,7 @@ contract BidManager is AccessControl, ReentrancyGuard {
 
     /**
      * @notice Submit a sealed bid commitment for a published tender.
-     * @dev The commitment must be keccak256(abi.encodePacked(bidder, tenderId, payloadHash, salt))
+     * @dev The commitment must be keccak256(abi.encodePacked(bidder, tenderId, amount, payloadHash, salt))
      *      computed off-chain. Only one commitment per bidder per tender.
      * @param _tenderId The tender to bid on
      * @param _commitment The keccak256 commitment hash
@@ -153,6 +154,10 @@ contract BidManager is AccessControl, ReentrancyGuard {
     ) external nonReentrant {
         ITenderRegistry.Tender memory tender = tenderRegistry.getTender(_tenderId);
 
+        // A cancelled tender takes no more reveals
+        if (tender.status == ITenderRegistry.TenderStatus.CANCELLED)
+            revert TenderIsCancelled(_tenderId);
+
         // Must be after submission deadline
         if (block.timestamp < tender.submissionDeadline)
             revert SubmissionDeadlineNotPassed(_tenderId);
@@ -171,8 +176,9 @@ contract BidManager is AccessControl, ReentrancyGuard {
             revert AlreadyRevealed(_tenderId, msg.sender);
 
         // Verify commitment hash
+        // The amount is part of the commitment, so it can't be changed at reveal time
         bytes32 recomputed = keccak256(
-            abi.encodePacked(msg.sender, _tenderId, _payloadHash, _salt)
+            abi.encodePacked(msg.sender, _tenderId, _amount, _payloadHash, _salt)
         );
         if (recomputed != commitment.commitHash)
             revert CommitmentMismatch(_tenderId, msg.sender);

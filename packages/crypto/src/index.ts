@@ -59,18 +59,20 @@ export function generateSalt(): string {
 
 /**
  * Compute commitment hash for the commit-reveal scheme
- * commitment = keccak256(abi.encodePacked(bidderAddress, tenderId, payloadHash, salt))
+ * commitment = keccak256(abi.encodePacked(bidderAddress, tenderId, amount, payloadHash, salt))
+ * The amount is part of the commitment so it can't be changed at reveal time.
  */
 export function computeCommitment(
     bidderAddress: string,
     tenderId: number,
+    amount: bigint | number | string,
     payloadHash: string,
     salt: string
 ): string {
     return ethers.keccak256(
         ethers.solidityPacked(
-            ["address", "uint256", "bytes32", "bytes32"],
-            [bidderAddress, tenderId, payloadHash, salt]
+            ["address", "uint256", "uint256", "bytes32", "bytes32"],
+            [bidderAddress, tenderId, amount, payloadHash, salt]
         )
     );
 }

@@ -66,7 +66,7 @@ Tenders can be `CANCELLED` from any state except `AWARDED`.
 
 ### Commit-Reveal Process
 
-1. **Commit Phase**: Bidders submit `keccak256(abi.encodePacked(bidder, tenderId, payloadHash, salt))` during the submission window.
+1. **Commit Phase**: Bidders submit `keccak256(abi.encodePacked(bidder, tenderId, amount, payloadHash, salt))` during the submission window.
 2. **Reveal Phase**: After submission deadline, bidders reveal their actual bid amounts along with their salt and payload hash. The contract verifies the commitment matches.
 3. **Forfeit**: After the reveal deadline, evaluators can forfeit unrevealed bids.
 
