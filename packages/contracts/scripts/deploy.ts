@@ -61,7 +61,7 @@ async function main() {
     // 5. Deploy DisputeResolution
     console.log("\n5. Deploying DisputeResolution...");
     const DisputeResolution = await ethers.getContractFactory("DisputeResolution");
-    const disputeResolution = await DisputeResolution.deploy(deployer.address, deployer.address);
+    const disputeResolution = await DisputeResolution.deploy(deployer.address, deployer.address, tenderRegistryAddr);
     await disputeResolution.waitForDeployment();
     const disputeAddr = await disputeResolution.getAddress();
     console.log("   DisputeResolution deployed to:", disputeAddr);

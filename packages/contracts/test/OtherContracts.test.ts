@@ -162,8 +162,12 @@ describe("GovernanceController", function () {
 describe("DisputeResolution", function () {
     async function deployFixture() {
         const [admin, panel1, panel2, panel3, appellant, treasury] = await ethers.getSigners();
+        // Tender 1 is awarded to someone else and the appellant bid on it.
+        const awards = await (await ethers.getContractFactory("MockTenderAwards")).deploy();
+        await awards.award(1, ethers.Wallet.createRandom().address);
+        await awards.addBidder(1, appellant.address);
         const DisputeResolution = await ethers.getContractFactory("DisputeResolution");
-        const dispute = await DisputeResolution.deploy(admin.address, treasury.address);
+        const dispute = await DisputeResolution.deploy(admin.address, treasury.address, await awards.getAddress());
         const PANEL_ROLE = await dispute.PANEL_MEMBER_ROLE();
         await dispute.grantRole(PANEL_ROLE, panel1.address);
         await dispute.grantRole(PANEL_ROLE, panel2.address);

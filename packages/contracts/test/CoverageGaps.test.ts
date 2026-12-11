@@ -8,25 +8,38 @@ import { loadFixture, time } from "@nomicfoundation/hardhat-toolbox/network-help
 describe("DisputeResolution — Coverage Gaps", function () {
     async function deployFixture() {
         const [admin, panel1, panel2, panel3, appellant, appellant2, treasury, other] = await ethers.getSigners();
+        // Tenders 1 and 2 are awarded to someone else; both appellants bid on both.
+        const awards = await (await ethers.getContractFactory("MockTenderAwards")).deploy();
+        for (const id of [1, 2]) {
+            await awards.award(id, ethers.Wallet.createRandom().address);
+            await awards.addBidder(id, appellant.address);
+            await awards.addBidder(id, appellant2.address);
+        }
         const DisputeResolution = await ethers.getContractFactory("DisputeResolution");
-        const dispute = await DisputeResolution.deploy(admin.address, treasury.address);
+        const dispute = await DisputeResolution.deploy(admin.address, treasury.address, await awards.getAddress());
         const PANEL_ROLE = await dispute.PANEL_MEMBER_ROLE();
         await dispute.grantRole(PANEL_ROLE, panel1.address);
         await dispute.grantRole(PANEL_ROLE, panel2.address);
         await dispute.grantRole(PANEL_ROLE, panel3.address);
-        return { dispute, admin, panel1, panel2, panel3, appellant, appellant2, treasury, other, PANEL_ROLE };
+        return { dispute, awards, admin, panel1, panel2, panel3, appellant, appellant2, treasury, other, PANEL_ROLE };
     }
 
     it("Should revert constructor with zero admin address", async function () {
         const [_, treasury] = await ethers.getSigners();
         const F = await ethers.getContractFactory("DisputeResolution");
-        await expect(F.deploy(ethers.ZeroAddress, treasury.address)).to.be.revertedWith("Zero address");
+        await expect(F.deploy(ethers.ZeroAddress, treasury.address, treasury.address)).to.be.revertedWith("Zero address");
     });
 
     it("Should revert constructor with zero treasury address", async function () {
         const [admin] = await ethers.getSigners();
         const F = await ethers.getContractFactory("DisputeResolution");
-        await expect(F.deploy(admin.address, ethers.ZeroAddress)).to.be.revertedWith("Zero address");
+        await expect(F.deploy(admin.address, ethers.ZeroAddress, admin.address)).to.be.revertedWith("Zero address");
+    });
+
+    it("Should revert constructor with zero tender registry address", async function () {
+        const [admin, treasury] = await ethers.getSigners();
+        const F = await ethers.getContractFactory("DisputeResolution");
+        await expect(F.deploy(admin.address, treasury.address, ethers.ZeroAddress)).to.be.revertedWith("Zero address");
     });
 
     it("Should emit AppealFiled with correct args", async function () {
