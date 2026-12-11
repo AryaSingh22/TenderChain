@@ -32,22 +32,22 @@ describe("BidManager", function () {
         await registry.connect(authority).publishTender(1);
 
         // Helper to compute commitment
-        function computeCommitment(bidderAddr: string, tenderId: number, payloadHash: string, salt: string) {
+        function computeCommitment(bidderAddr: string, tenderId: number, amount: number, payloadHash: string, salt: string) {
             return ethers.keccak256(
                 ethers.solidityPacked(
-                    ["address", "uint256", "bytes32", "bytes32"],
-                    [bidderAddr, tenderId, payloadHash, salt]
+                    ["address", "uint256", "uint256", "bytes32", "bytes32"],
+                    [bidderAddr, tenderId, amount, payloadHash, salt]
                 )
             );
         }
 
         const salt1 = ethers.hexlify(ethers.randomBytes(32));
         const payload1 = ethers.keccak256(ethers.toUtf8Bytes('{"amount":5000,"score":"A"}'));
-        const commitment1 = computeCommitment(bidder1.address, 1, payload1, salt1);
+        const commitment1 = computeCommitment(bidder1.address, 1, 5000, payload1, salt1);
 
         const salt2 = ethers.hexlify(ethers.randomBytes(32));
         const payload2 = ethers.keccak256(ethers.toUtf8Bytes('{"amount":7000,"score":"B"}'));
-        const commitment2 = computeCommitment(bidder2.address, 1, payload2, salt2);
+        const commitment2 = computeCommitment(bidder2.address, 1, 7000, payload2, salt2);
 
         return {
             registry, bidManager, admin, authority, bidder1, bidder2, evaluator, other,
@@ -153,6 +153,26 @@ describe("BidManager", function () {
                 .to.be.revertedWithCustomError(bidManager, "CommitmentMismatch");
         });
 
+        it("Should revert when the revealed amount differs from the committed amount", async function () {
+            const { bidManager, bidder1, commitment1, salt1, payload1, submissionDeadline } = await loadFixture(deployFixture);
+            await bidManager.connect(bidder1).submitCommitment(1, commitment1);
+            await time.increaseTo(submissionDeadline + 1);
+            // Committed 5000; trying to reveal a lower amount must fail
+            await expect(bidManager.connect(bidder1).revealBid(1, 4000, payload1, salt1))
+                .to.be.revertedWithCustomError(bidManager, "CommitmentMismatch");
+            // The committed amount still reveals fine
+            await bidManager.connect(bidder1).revealBid(1, 5000, payload1, salt1);
+        });
+
+        it("Should revert reveal on a cancelled tender", async function () {
+            const { registry, bidManager, authority, bidder1, commitment1, salt1, payload1, submissionDeadline } = await loadFixture(deployFixture);
+            await bidManager.connect(bidder1).submitCommitment(1, commitment1);
+            await registry.connect(authority).cancelTender(1, "Cancelled");
+            await time.increaseTo(submissionDeadline + 1);
+            await expect(bidManager.connect(bidder1).revealBid(1, 5000, payload1, salt1))
+                .to.be.revertedWithCustomError(bidManager, "TenderIsCancelled");
+        });
+
         it("Should revert on double reveal", async function () {
             const { bidManager, bidder1, commitment1, salt1, payload1, submissionDeadline } = await loadFixture(deployFixture);
             await bidManager.connect(bidder1).submitCommitment(1, commitment1);
@@ -173,7 +193,7 @@ describe("BidManager", function () {
             const { bidManager, bidder1, submissionDeadline, computeCommitment } = await loadFixture(deployFixture);
             const salt = ethers.hexlify(ethers.randomBytes(32));
             const payload = ethers.keccak256(ethers.toUtf8Bytes('{"amount":500}'));
-            const commitment = computeCommitment(bidder1.address, 1, payload, salt);
+            const commitment = computeCommitment(bidder1.address, 1, 500, payload, salt);
             await bidManager.connect(bidder1).submitCommitment(1, commitment);
             await time.increaseTo(submissionDeadline + 1);
             await expect(bidManager.connect(bidder1).revealBid(1, 500, payload, salt))

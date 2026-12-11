@@ -620,7 +620,7 @@ describe("BidManager — Coverage Gaps", function () {
         const { registry, bidManager, authority, bidder1, evaluator, submissionDeadline, revealDeadline } = await loadFixture(deployFixture);
         await registry.connect(authority).createTender("QmH", submissionDeadline, revealDeadline, "QmE", 1000, 100000);
         await registry.connect(authority).publishTender(1);
-        const commitment = ethers.keccak256(ethers.solidityPacked(["address", "uint256", "bytes32", "bytes32"], [bidder1.address, 1, ethers.ZeroHash, ethers.ZeroHash]));
+        const commitment = ethers.keccak256(ethers.solidityPacked(["address", "uint256", "uint256", "bytes32", "bytes32"], [bidder1.address, 1, 5000, ethers.ZeroHash, ethers.ZeroHash]));
         await bidManager.connect(bidder1).submitCommitment(1, commitment);
         await expect(bidManager.connect(evaluator).forfeitBid(1, bidder1.address))
             .to.be.revertedWith("Reveal deadline not passed");
@@ -632,7 +632,7 @@ describe("BidManager — Coverage Gaps", function () {
         await registry.connect(authority).publishTender(1);
         const salt = ethers.hexlify(ethers.randomBytes(32));
         const payload = ethers.keccak256(ethers.toUtf8Bytes("bid"));
-        const commitment = ethers.keccak256(ethers.solidityPacked(["address", "uint256", "bytes32", "bytes32"], [bidder1.address, 1, payload, salt]));
+        const commitment = ethers.keccak256(ethers.solidityPacked(["address", "uint256", "uint256", "bytes32", "bytes32"], [bidder1.address, 1, 5000, payload, salt]));
         await bidManager.connect(bidder1).submitCommitment(1, commitment);
         await time.increaseTo(submissionDeadline + 1);
         await bidManager.connect(bidder1).revealBid(1, 5000, payload, salt);

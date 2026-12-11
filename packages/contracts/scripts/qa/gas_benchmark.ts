@@ -28,8 +28,8 @@ async function main() {
     const payloadHash = ethers.keccak256(ethers.toUtf8Bytes('{"amount":5000}'));
     const commitment = ethers.keccak256(
         ethers.solidityPacked(
-            ["address", "uint256", "bytes32", "bytes32"],
-            [contractor.address, 1, payloadHash, salt]
+            ["address", "uint256", "uint256", "bytes32", "bytes32"],
+            [contractor.address, 1, 5000, payloadHash, salt]
         )
     );
 

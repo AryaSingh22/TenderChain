@@ -74,13 +74,13 @@ async function main() {
     const salt1 = ethers.hexlify(ethers.randomBytes(32));
     const payload1 = ethers.keccak256(ethers.toUtf8Bytes('{"amount":50000}'));
     const commit1 = ethers.keccak256(
-        ethers.solidityPacked(["address", "uint256", "bytes32", "bytes32"], [contractor1.address, 1, payload1, salt1])
+        ethers.solidityPacked(["address", "uint256", "uint256", "bytes32", "bytes32"], [contractor1.address, 1, 50000, payload1, salt1])
     );
 
     const salt2 = ethers.hexlify(ethers.randomBytes(32));
     const payload2 = ethers.keccak256(ethers.toUtf8Bytes('{"amount":45000}'));
     const commit2 = ethers.keccak256(
-        ethers.solidityPacked(["address", "uint256", "bytes32", "bytes32"], [contractor2.address, 1, payload2, salt2])
+        ethers.solidityPacked(["address", "uint256", "uint256", "bytes32", "bytes32"], [contractor2.address, 1, 45000, payload2, salt2])
     );
 
     try {

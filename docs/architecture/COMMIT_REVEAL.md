@@ -28,8 +28,8 @@ const payloadHash = ethers.keccak256(
 
 const commitment = ethers.keccak256(
   ethers.solidityPacked(
-    ["address", "uint256", "bytes32", "bytes32"],
-    [bidderAddress, tenderId, payloadHash, salt]
+    ["address", "uint256", "uint256", "bytes32", "bytes32"],
+    [bidderAddress, tenderId, amount, payloadHash, salt]
   )
 );
 ```
@@ -65,14 +65,15 @@ function revealBid(
     bytes32 payloadHash,
     bytes32 salt
 ) external {
+    // 0. Tender must not be cancelled
     // 1. Must be after submissionDeadline
     // 2. Must be before revealDeadline
     // 3. Must have existing commitment
     // 4. Must not have already revealed
 
-    // 5. Recompute hash and verify
+    // 5. Recompute hash and verify (the amount is bound in, so it can't change at reveal)
     bytes32 recomputed = keccak256(
-        abi.encodePacked(msg.sender, tenderId, payloadHash, salt)
+        abi.encodePacked(msg.sender, tenderId, amount, payloadHash, salt)
     );
     require(recomputed == commitment.commitHash, "CommitmentMismatch");
 
